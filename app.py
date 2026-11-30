@@ -162,79 +162,91 @@ st.markdown("""
 # =============================================================================
 # 3. HIGH-PERFORMANCE ISHIHARA PLATE GENERATOR (OPTIMIERT FÜR HOHE SICHTBARKEIT)
 # =============================================================================
-def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=400):
+def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
     """
-    Generiert eine professionelle Ishihara-Testtafel mit optimierter Punkt- und 
-    Farbverteilung, sodass die Zahl absolut scharf und kontrastreich erkennbar ist.
+    Erzeugt eine Ishihara-inspirierte Punktetafel:
+    dicht gesetzte, leicht variierende Farbpunkte in einer runden Fläche.
+    Die Ziffer wird über die Farbgruppen und nicht über eine scharf
+    ausgeschnittene Schrift dargestellt.
     """
-    img = Image.new("RGB", (size, size), color=(248, 248, 248))
+    # Größere Arbeitsfläche für saubere Kanten und anschließend verkleinern
+    scale = 2
+    work_size = size * scale
+    margin = 24 * scale
+    center = work_size // 2
+    plate_radius = (work_size - 2 * margin) // 2
+
+    img = Image.new("RGB", (work_size, work_size), (247, 247, 242))
     draw = ImageDraw.Draw(img)
-    
-    # Text-Maske erstellen für die Zahl
-    text_img = Image.new("L", (size, size), color=0)
-    text_draw = ImageDraw.Draw(text_img)
-    
+
+    # Antialiasing-Maske für die Ziffer
+    text_mask = Image.new("L", (work_size, work_size), 0)
+    mask_draw = ImageDraw.Draw(text_mask)
     try:
-        # Verwende eine gut skalierbare Standard-Schriftart
-        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 170)
-    except Exception:
-        try:
-            font = ImageFont.load_default()
-        except Exception:
-            font = None
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", int(work_size * 0.43))
+    except OSError:
+        font = ImageFont.load_default()
 
-    # Text zentriert zeichnen
-    bbox = text_draw.textbbox((0, 0), target_text, font=font)
-    w = bbox[2] - bbox[0]
-    h = bbox[3] - bbox[1]
-    text_draw.text(((size - w) / 2, (size - h) / 2 - 15), target_text, fill=255, font=font)
-    text_np = np.array(text_img)
+    bbox = mask_draw.textbbox((0, 0), target_text, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    text_x = (work_size - text_w) // 2 - bbox[0]
+    text_y = (work_size - text_h) // 2 - bbox[1] - int(work_size * 0.015)
+    mask_draw.text((text_x, text_y), target_text, fill=255, font=font)
 
-    # Kreise / Punkte platzieren (mit Kollisionsprüfung)
-    circles = []
-    # Generiere Punkte im Textbereich (Vordergrund) und außerhalb (Hintergrund)
-    # Mehrere Durchläufe mit unterschiedlichen Radiengrößen für authentische Ishihara-Optik
-    radii = [14, 12, 10, 8, 6]
-    
-    for r in radii:
-        attempts = 600 if r > 8 else 1200
-        for _ in range(attempts):
-            x = random.randint(r + 15, size - r - 15)
-            y = random.randint(r + 15, size - r - 15)
-            
-            # Überprüfung auf Überlappung
-            overlap = False
-            for cx, cy, cr in circles:
-                dist = math.hypot(cx - x, cy - y)
-                if dist < (r + cr + 3):
-                    overlap = True
-                    break
-            if overlap:
+    # Regelmäßiges, leicht unruhiges Punkt-Raster wie bei klassischen Tafeln.
+    # Die Punkte bleiben innerhalb des runden Feldes und überlappen nicht stark.
+    spacing = 19 * scale
+    for y in range(margin, work_size - margin, spacing):
+        for x in range(margin, work_size - margin, spacing):
+            px = x + random.randint(-4, 4) * scale
+            py = y + random.randint(-4, 4) * scale
+
+            distance = math.hypot(px - center, py - center)
+            if distance > plate_radius - 12 * scale:
                 continue
-                
-            # Prüfen ob im Textbereich
-            in_text = False
-            # Stichproben im Kreisbereich
-            sample_x = max(0, min(size - 1, x))
-            sample_y = max(0, min(size - 1, y))
-            if text_np[sample_y, sample_x] > 128:
-                in_text = True
-                
-            # Farbauswahl
-            if in_text:
-                color = random.choice(fg_colors)
-            else:
-                color = random.choice(bg_colors)
-                
-            circles.append((x, y, r))
-            
-            # Punkt zeichnen mit feinem Rand für plastischen Effekt
-            outline_color = (40, 40, 40) if random.random() > 0.7 else color
-            draw.ellipse([x - r, y - r, x + r, y + r], fill=color, outline=outline_color, width=1)
 
-    # Äußeren Rahmen der Testtafel zeichnen
-    draw.ellipse([8, 8, size-8, size-8], outline=(120, 120, 120), width=6)
-    return img
+            # Mehrere Stichproben innerhalb des Punktes glätten die Ziffernränder.
+            samples = [
+                (px, py),
+                (px - 5 * scale, py),
+                (px + 5 * scale, py),
+                (px, py - 5 * scale),
+                (px, py + 5 * scale),
+            ]
+            inside = sum(
+                text_mask.getpixel((sx, sy)) > 110
+                for sx, sy in samples
+            ) >= 3
+
+            palette = fg_colors if inside else bg_colors
+            base = random.choice(palette)
+
+            # Kleine Helligkeits- und Farbabweichungen geben den Punkten
+            # die typische natürliche Ishihara-Optik.
+            variation = random.uniform(0.86, 1.13)
+            color = tuple(
+                max(0, min(255, int(channel * variation)))
+                for channel in base
+            )
+
+            radius = random.randint(7, 10) * scale
+            draw.ellipse(
+                (px - radius, py - radius, px + radius, py + radius),
+                fill=color,
+                outline=tuple(max(0, int(c * 0.88)) for c in color),
+                width=1 * scale,
+            )
+
+    # Dezenter Rand um die kreisförmige Tafel
+    draw.ellipse(
+        (center - plate_radius, center - plate_radius,
+         center + plate_radius, center + plate_radius),
+        outline=(115, 115, 110),
+        width=2 * scale,
+    )
+
+    return img.resize((size, size), Image.Resampling.LANCZOS)
 
 # =============================================================================
 # 4. WISSENSCHAFTLICHE FARBSIMULATIONS- & ANALYSE-ALGORITHMEN
@@ -442,9 +454,9 @@ elif st.session_state.page == "test":
         
         # Anzeige im weißen Container
         with st.container(border=True):
-            col_c1, col_img, col_c2 = st.columns([1, 2, 1])
+            col_c1, col_img, col_c2 = st.columns([1, 3, 1])
             with col_img:
-                st.image(plate_image, use_container_width=True)
+                st.image(plate_image, width=520)
         
         st.markdown(f"### {q['question']}")
         selected_option = st.radio("Bitte wählen Sie Ihre Option:", q["options"], key=f"q_opt_{step}")

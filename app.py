@@ -163,95 +163,125 @@ st.markdown("""
 # 3. HIGH-PERFORMANCE ISHIHARA PLATE GENERATOR (OPTIMIERT FÜR HOHE SICHTBARKEIT)
 # =============================================================================
 def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
+    """Erzeugt eine Ishihara-inspirierte Tafel mit klarer Ziffer aus Farbpunkten.
+
+    Wichtig: Die Ziffer wird zuerst als große, hochauflösende Maske angelegt.
+    Jeder Punkt wird anhand seiner Position in dieser Maske eingefärbt. Die
+    Punktpositionen sind leicht zufällig versetzt, die Farbzuordnung zur Ziffer
+    ist dagegen exakt und nicht zufällig.
     """
-    Erzeugt eine Ishihara-inspirierte Punktetafel.
-    Die Ziffer wird über eine Textmaske exakt an ihrer Position aufgebaut;
-    ein regelmäßiges, leicht versetztes Punkteraster sorgt für eine
-    geschlossene und gut erkennbare Ziffer statt zufälliger Punktverteilung.
-    """
-    # Hochauflösende Arbeitsfläche für saubere, runde Punkte und Kanten
     scale = 2
     work_size = size * scale
-    margin = 24 * scale
     center = work_size // 2
-    plate_radius = (work_size - 2 * margin) // 2
+    margin = int(size * 0.045) * scale
+    plate_radius = work_size // 2 - margin
 
-    img = Image.new("RGB", (work_size, work_size), (247, 247, 242))
+    # Fast weißer Hintergrund wie bei klassischen pseudoisochromatischen Tafeln.
+    img = Image.new("RGB", (work_size, work_size), (250, 250, 247))
     draw = ImageDraw.Draw(img)
 
-    # Exakte Maske der Zielziffer
-    text_mask = Image.new("L", (work_size, work_size), 0)
-    mask_draw = ImageDraw.Draw(text_mask)
-    try:
-        font = ImageFont.truetype("DejaVuSans-Bold.ttf", int(work_size * 0.47))
-    except OSError:
-        font = ImageFont.load_default()
-
-    bbox = mask_draw.textbbox((0, 0), target_text, font=font, stroke_width=2 * scale)
-    text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
-    text_x = (work_size - text_w) // 2 - bbox[0]
-    text_y = (work_size - text_h) // 2 - bbox[1]
-    mask_draw.text(
-        (text_x, text_y), target_text, fill=255, font=font,
-        stroke_width=2 * scale, stroke_fill=255
-    )
-
-    # Regelmäßiges hexagonales Raster: Punkte sitzen gleichmäßig und dicht.
-    # Die leichte Verschiebung jeder zweiten Reihe wirkt natürlicher,
-    # ohne die Form der Ziffer zu verwischen.
-    spacing = 23 * scale
-    radius_min = 11 * scale
-    radius_max = 14 * scale
-    sample_offsets = [
-        (0, 0), (-7 * scale, 0), (7 * scale, 0),
-        (0, -7 * scale), (0, 7 * scale),
-        (-5 * scale, -5 * scale), (5 * scale, -5 * scale),
-        (-5 * scale, 5 * scale), (5 * scale, 5 * scale),
+    # Robuste Schrift-Suche: Ein winziger Standardfont würde die Ziffer
+    # unsichtbar machen. Deshalb mehrere übliche Font-Pfade ausprobieren.
+    font_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "DejaVuSans-Bold.ttf",
+        "Arial Bold.ttf",
     ]
 
-    row = 0
-    for y in range(margin, work_size - margin + 1, spacing):
-        row_offset = spacing // 2 if row % 2 else 0
-        for x in range(margin + row_offset, work_size - margin + 1, spacing):
-            # Nur minimale Positionsvariation; das Raster bleibt erkennbar.
-            px = x + random.randint(-1, 1) * scale
-            py = y + random.randint(-1, 1) * scale
+    text_mask = Image.new("L", (work_size, work_size), 0)
+    mask_draw = ImageDraw.Draw(text_mask)
 
-            if math.hypot(px - center, py - center) > plate_radius - radius_max:
+    # Schriftgröße so berechnen, dass sowohl einstellige als auch zweistellige
+    # Zahlen groß und vollständig innerhalb des Kreises liegen.
+    font = None
+    for font_path in font_paths:
+        try:
+            probe = ImageFont.truetype(font_path, 100)
+            probe_bbox = probe.getbbox(str(target_text))
+            probe_w = max(1, probe_bbox[2] - probe_bbox[0])
+            probe_h = max(1, probe_bbox[3] - probe_bbox[1])
+            max_w = plate_radius * 1.62
+            max_h = plate_radius * 1.48
+            font_size = int(100 * min(max_w / probe_w, max_h / probe_h))
+            font = ImageFont.truetype(font_path, max(20, font_size))
+            break
+        except (OSError, ValueError):
+            continue
+
+    if font is None:
+        # Fallback auf eine große, fette OpenCV-Schrift, falls kein TTF-Font
+        # auf dem Streamlit-System installiert ist.
+        text_array = np.zeros((work_size, work_size), dtype=np.uint8)
+        font_scale = min((plate_radius * 1.42) / max(1, len(str(target_text)) * 62),
+                         (plate_radius * 1.30) / 90)
+        thickness = max(5, int(font_scale * 18))
+        text_size, baseline = cv2.getTextSize(str(target_text), cv2.FONT_HERSHEY_DUPLEX,
+                                               font_scale, thickness)
+        tx = (work_size - text_size[0]) // 2
+        ty = (work_size + text_size[1]) // 2
+        cv2.putText(text_array, str(target_text), (tx, ty), cv2.FONT_HERSHEY_DUPLEX,
+                    font_scale, 255, thickness, cv2.LINE_AA)
+        text_mask = Image.fromarray(text_array, mode="L")
+    else:
+        bbox = mask_draw.textbbox((0, 0), str(target_text), font=font)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+        text_x = (work_size - text_w) // 2 - bbox[0]
+        text_y = (work_size - text_h) // 2 - bbox[1]
+        mask_draw.text((text_x, text_y), str(target_text), fill=255, font=font)
+
+    # Ein versetztes Raster hält die Tafel dicht und gleichmäßig. Die kleine
+    # Positions- und Größenvariation erzeugt trotzdem den typischen Bildlook.
+    rng = random.Random(f"ChromAId-Ishihara-{target_text}-{size}")
+    spacing = int(18 * scale)
+    row = 0
+    for y in range(margin, work_size - margin + spacing, spacing):
+        row_offset = spacing // 2 if row % 2 else 0
+        for x in range(margin + row_offset, work_size - margin + spacing, spacing):
+            px = x + rng.randint(-4, 4) * scale // 2
+            py = y + rng.randint(-4, 4) * scale // 2
+
+            # Die komplette Punktfläche bleibt innerhalb des runden Feldes.
+            radius = rng.choices(
+                [3, 4, 5, 6, 7, 8, 9, 10, 11],
+                weights=[1, 2, 5, 8, 9, 8, 6, 3, 1],
+                k=1
+            )[0] * scale
+            if math.hypot(px - center, py - center) > plate_radius - radius:
                 continue
 
-            # Mehrheit der Messpunkte innerhalb des Punktes entscheidet,
-            # ob er zur Ziffer oder zum Hintergrund gehört.
-            inside_count = sum(
-                text_mask.getpixel((px + dx, py + dy)) >= 128
-                for dx, dy in sample_offsets
-            )
-            inside = inside_count >= 5
+            # Mehrere Proben über die Punktfläche glätten Ziffernränder:
+            # Die Mehrzahl entscheidet, ob der Punkt zur Zahl gehört.
+            sample_r = max(2, int(radius * 0.48))
+            offsets = [
+                (0, 0), (-sample_r, 0), (sample_r, 0),
+                (0, -sample_r), (0, sample_r),
+                (-int(sample_r * .7), -int(sample_r * .7)),
+                (int(sample_r * .7), int(sample_r * .7)),
+            ]
+            inside_votes = 0
+            for dx, dy in offsets:
+                sx = max(0, min(work_size - 1, px + dx))
+                sy = max(0, min(work_size - 1, py + dy))
+                inside_votes += text_mask.getpixel((sx, sy)) >= 120
+            is_digit = inside_votes >= 4
 
-            palette = fg_colors if inside else bg_colors
-            base = random.choice(palette)
-            variation = random.uniform(0.94, 1.06)
-            color = tuple(
-                max(0, min(255, int(channel * variation)))
-                for channel in base
-            )
-
-            radius = random.randint(radius_min, radius_max)
-            outline = tuple(max(0, min(255, int(c * 0.90))) for c in color)
+            palette = fg_colors if is_digit else bg_colors
+            base = rng.choice(palette)
+            # Gedämpfte Helligkeitsvariation statt völlig beliebiger Farben.
+            factor = rng.uniform(0.90, 1.10)
+            color = tuple(max(0, min(255, int(c * factor))) for c in base)
+            outline = tuple(max(0, min(255, int(c * 0.91))) for c in color)
             draw.ellipse(
                 (px - radius, py - radius, px + radius, py + radius),
-                fill=color, outline=outline, width=1 * scale
+                fill=color, outline=outline, width=scale
             )
         row += 1
 
-    # Dezenter Rand um die kreisförmige Tafel
-    draw.ellipse(
-        (center - plate_radius, center - plate_radius,
-         center + plate_radius, center + plate_radius),
-        outline=(115, 115, 110), width=2 * scale
-    )
-
+    # Kein harter Kreisrand: Der runde Umriss entsteht – wie im Vorbild –
+    # durch die äußeren Punkte selbst.
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 # =============================================================================
@@ -408,10 +438,10 @@ elif st.session_state.page == "test":
     st.markdown('<div class="brush-banner">WISSENSCHAFTLICHER FARBTEST</div>', unsafe_allow_html=True)
     
     # Exakte, kontraststarke Farbpaletten für glasklare Ishihara-Tafeln
-    # Hintergrund: Oliv-/Waldgrün Töne
-    bg_green = [(34, 139, 34), (46, 125, 50), (107, 142, 35), (85, 107, 47), (143, 188, 143), (60, 179, 113), (70, 130, 70)]
-    # Vordergrund (Zahl): Kräftige Rot-/Orangetöne
-    fg_red = [(178, 34, 34), (205, 92, 92), (220, 20, 60), (255, 69, 0), (233, 116, 81), (250, 128, 114), (200, 50, 50)]
+    # Hintergrund: natürliche Oliv-, Gelbgrün- und Türkistöne wie im Vorbild
+    bg_green = [(112, 135, 55), (138, 156, 76), (164, 177, 104), (86, 125, 93), (91, 154, 139), (117, 168, 151), (184, 187, 111), (75, 111, 69)]
+    # Vordergrund (Zahl): klar abgesetzte Orange-, Ocker- und Rosttöne
+    fg_red = [(196, 117, 65), (210, 139, 83), (180, 103, 63), (222, 160, 103), (174, 89, 58), (196, 139, 91), (226, 177, 122)]
     
     # Hintergrund: Blautöne
     bg_blue = [(70, 130, 180), (100, 149, 237), (65, 105, 225), (30, 144, 255), (25, 25, 112)]

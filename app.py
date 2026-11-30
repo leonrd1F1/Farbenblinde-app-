@@ -164,12 +164,12 @@ st.markdown("""
 # =============================================================================
 def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
     """
-    Erzeugt eine Ishihara-inspirierte Punktetafel:
-    dicht gesetzte, leicht variierende Farbpunkte in einer runden Fläche.
-    Die Ziffer wird über die Farbgruppen und nicht über eine scharf
-    ausgeschnittene Schrift dargestellt.
+    Erzeugt eine Ishihara-inspirierte Punktetafel.
+    Die Ziffer wird über eine Textmaske exakt an ihrer Position aufgebaut;
+    ein regelmäßiges, leicht versetztes Punkteraster sorgt für eine
+    geschlossene und gut erkennbare Ziffer statt zufälliger Punktverteilung.
     """
-    # Größere Arbeitsfläche für saubere Kanten und anschließend verkleinern
+    # Hochauflösende Arbeitsfläche für saubere, runde Punkte und Kanten
     scale = 2
     work_size = size * scale
     margin = 24 * scale
@@ -179,71 +179,77 @@ def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
     img = Image.new("RGB", (work_size, work_size), (247, 247, 242))
     draw = ImageDraw.Draw(img)
 
-    # Antialiasing-Maske für die Ziffer
+    # Exakte Maske der Zielziffer
     text_mask = Image.new("L", (work_size, work_size), 0)
     mask_draw = ImageDraw.Draw(text_mask)
     try:
-        font = ImageFont.truetype("DejaVuSans-Bold.ttf", int(work_size * 0.43))
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", int(work_size * 0.47))
     except OSError:
         font = ImageFont.load_default()
 
-    bbox = mask_draw.textbbox((0, 0), target_text, font=font)
+    bbox = mask_draw.textbbox((0, 0), target_text, font=font, stroke_width=2 * scale)
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
     text_x = (work_size - text_w) // 2 - bbox[0]
-    text_y = (work_size - text_h) // 2 - bbox[1] - int(work_size * 0.015)
-    mask_draw.text((text_x, text_y), target_text, fill=255, font=font)
+    text_y = (work_size - text_h) // 2 - bbox[1]
+    mask_draw.text(
+        (text_x, text_y), target_text, fill=255, font=font,
+        stroke_width=2 * scale, stroke_fill=255
+    )
 
-    # Regelmäßiges, leicht unruhiges Punkt-Raster wie bei klassischen Tafeln.
-    # Die Punkte bleiben innerhalb des runden Feldes und überlappen nicht stark.
-    spacing = 19 * scale
-    for y in range(margin, work_size - margin, spacing):
-        for x in range(margin, work_size - margin, spacing):
-            px = x + random.randint(-4, 4) * scale
-            py = y + random.randint(-4, 4) * scale
+    # Regelmäßiges hexagonales Raster: Punkte sitzen gleichmäßig und dicht.
+    # Die leichte Verschiebung jeder zweiten Reihe wirkt natürlicher,
+    # ohne die Form der Ziffer zu verwischen.
+    spacing = 23 * scale
+    radius_min = 11 * scale
+    radius_max = 14 * scale
+    sample_offsets = [
+        (0, 0), (-7 * scale, 0), (7 * scale, 0),
+        (0, -7 * scale), (0, 7 * scale),
+        (-5 * scale, -5 * scale), (5 * scale, -5 * scale),
+        (-5 * scale, 5 * scale), (5 * scale, 5 * scale),
+    ]
 
-            distance = math.hypot(px - center, py - center)
-            if distance > plate_radius - 12 * scale:
+    row = 0
+    for y in range(margin, work_size - margin + 1, spacing):
+        row_offset = spacing // 2 if row % 2 else 0
+        for x in range(margin + row_offset, work_size - margin + 1, spacing):
+            # Nur minimale Positionsvariation; das Raster bleibt erkennbar.
+            px = x + random.randint(-1, 1) * scale
+            py = y + random.randint(-1, 1) * scale
+
+            if math.hypot(px - center, py - center) > plate_radius - radius_max:
                 continue
 
-            # Mehrere Stichproben innerhalb des Punktes glätten die Ziffernränder.
-            samples = [
-                (px, py),
-                (px - 5 * scale, py),
-                (px + 5 * scale, py),
-                (px, py - 5 * scale),
-                (px, py + 5 * scale),
-            ]
-            inside = sum(
-                text_mask.getpixel((sx, sy)) > 110
-                for sx, sy in samples
-            ) >= 3
+            # Mehrheit der Messpunkte innerhalb des Punktes entscheidet,
+            # ob er zur Ziffer oder zum Hintergrund gehört.
+            inside_count = sum(
+                text_mask.getpixel((px + dx, py + dy)) >= 128
+                for dx, dy in sample_offsets
+            )
+            inside = inside_count >= 5
 
             palette = fg_colors if inside else bg_colors
             base = random.choice(palette)
-
-            # Kleine Helligkeits- und Farbabweichungen geben den Punkten
-            # die typische natürliche Ishihara-Optik.
-            variation = random.uniform(0.86, 1.13)
+            variation = random.uniform(0.94, 1.06)
             color = tuple(
                 max(0, min(255, int(channel * variation)))
                 for channel in base
             )
 
-            radius = random.randint(7, 10) * scale
+            radius = random.randint(radius_min, radius_max)
+            outline = tuple(max(0, min(255, int(c * 0.90))) for c in color)
             draw.ellipse(
                 (px - radius, py - radius, px + radius, py + radius),
-                fill=color,
-                outline=tuple(max(0, int(c * 0.88)) for c in color),
-                width=1 * scale,
+                fill=color, outline=outline, width=1 * scale
             )
+        row += 1
 
     # Dezenter Rand um die kreisförmige Tafel
     draw.ellipse(
         (center - plate_radius, center - plate_radius,
          center + plate_radius, center + plate_radius),
-        outline=(115, 115, 110),
-        width=2 * scale,
+        outline=(115, 115, 110), width=2 * scale
     )
 
     return img.resize((size, size), Image.Resampling.LANCZOS)

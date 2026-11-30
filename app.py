@@ -162,130 +162,167 @@ st.markdown("""
 # =============================================================================
 # 3. HIGH-PERFORMANCE ISHIHARA PLATE GENERATOR (OPTIMIERT FÜR HOHE SICHTBARKEIT)
 # =============================================================================
-def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
-    """Erzeugt eine Ishihara-inspirierte Punktetafel mit großer, klarer Ziffer.
+def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=600):
+    """Erzeugt eine Ishihara-inspirierte Tafel mit gleichmäßig verteilten Punkten.
 
-    Die Punkte liegen auf einem leicht versetzten Raster. Entscheidend ist
-    ausschließlich der Mittelpunkt jedes Punktes: Liegt er in der Ziffer,
-    bekommt der Punkt die Vordergrundfarbe, andernfalls die Hintergrundfarbe.
-    Dadurch bilden die Punkte eine saubere, zusammenhängende Ziffernform.
+    Die Ziffer wird als große, schmale Maske über fast die gesamte Höhe der
+    Punktfläche gelegt. Jeder Punkt bekommt seine Farbe anhand seines
+    Mittelpunktes: Ziffer = Vordergrund, übrige Fläche = Hintergrund.
     """
     from PIL import ImageFilter
 
     scale = 3
     work_size = size * scale
-    center = work_size // 2
-    margin = int(size * 0.05) * scale
-    plate_radius = center - margin
+    center = work_size / 2
+    plate_radius = size * 0.41 * scale
     plate_diameter = plate_radius * 2
 
-    # Heller, neutraler Untergrund wie bei klassischen Ishihara-Tafeln.
-    img = Image.new("RGB", (work_size, work_size), (250, 250, 247))
-    draw = ImageDraw.Draw(img)
-
-    # Eine extra schmale, fette Schrift lässt die Ziffer groß und hoch wirken.
-    # Die Alternativen decken auch Systeme ab, auf denen Noto nicht installiert ist.
-    font_paths = [
-        "/usr/share/fonts/truetype/noto/NotoSansDisplay-ExtraCondensedBold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
-    ]
+    # Heller neutraler Hintergrund wie bei der Referenztafel.
+    image = Image.new("RGB", (work_size, work_size), (250, 250, 247))
+    draw = ImageDraw.Draw(image)
 
     text = str(target_text)
-    text_mask = Image.new("L", (work_size, work_size), 0)
-    mask_draw = ImageDraw.Draw(text_mask)
-    font = None
 
-    # Die Ziffer erhält rund 65 % der Tafelhöhe. Zwei Ziffern werden
-    # durch die schmale Schrift auf etwa 80 % der Tafelausdehnung begrenzt.
-    max_text_height = plate_diameter * 0.65
-    max_text_width = plate_diameter * 0.84
+    # Einziffern bleiben schlank wie im Vorbild. Für "12" wird eine schmale,
+    # kräftigere Schrift genutzt, damit beide Ziffern trotz der Breite groß sind.
+    if len(text) == 1:
+        font_paths = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        ]
+        target_height = plate_diameter * 0.82
+        target_width = plate_diameter * 0.56
+        stroke_width = 5 * scale
+    else:
+        font_paths = [
+            "/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+        target_height = plate_diameter * 0.74
+        target_width = plate_diameter * 0.94
+        stroke_width = 12 * scale
+
+    # Passende Schrift laden; bei abweichenden Cloud-Systemen steht ein
+    # OpenCV-Fallback bereit, damit die Tafel trotzdem erzeugt werden kann.
+    font = None
     for font_path in font_paths:
         try:
             probe = ImageFont.truetype(font_path, 100)
             probe_box = probe.getbbox(text)
             probe_width = max(1, probe_box[2] - probe_box[0])
             probe_height = max(1, probe_box[3] - probe_box[1])
-            font_size = int(100 * min(
-                max_text_width / probe_width,
-                max_text_height / probe_height
-            ))
-            font = ImageFont.truetype(font_path, max(20, font_size))
+            font_size = max(20, int(100 * min(
+                target_width / probe_width,
+                target_height / probe_height
+            )))
+            font = ImageFont.truetype(font_path, font_size)
             break
         except (OSError, ValueError):
             continue
 
     if font is not None:
-        bbox = mask_draw.textbbox((0, 0), text, font=font)
-        text_width = bbox[2] - bbox[0]
-        text_height = bbox[3] - bbox[1]
-        text_x = (work_size - text_width) // 2 - bbox[0]
-        text_y = (work_size - text_height) // 2 - bbox[1]
-        mask_draw.text((text_x, text_y), text, fill=255, font=font,
-                       stroke_width=4 * scale, stroke_fill=255)
+        text_box = font.getbbox(text)
+        text_width = max(1, text_box[2] - text_box[0])
+        text_height = max(1, text_box[3] - text_box[1])
+        mask_padding = 16 * scale
+        text_layer = Image.new(
+            "L",
+            (text_width + 2 * mask_padding, text_height + 2 * mask_padding),
+            0
+        )
+        text_draw = ImageDraw.Draw(text_layer)
+        text_draw.text(
+            (mask_padding - text_box[0], mask_padding - text_box[1]),
+            text,
+            font=font,
+            fill=255,
+            stroke_width=stroke_width,
+            stroke_fill=255
+        )
+        text_layer = text_layer.crop(text_layer.getbbox())
     else:
-        # Fallback: OpenCV-Schrift, ebenfalls anhand des verfügbaren Platzes skaliert.
-        text_array = np.zeros((work_size, work_size), dtype=np.uint8)
-        font_scale = min(
-            (max_text_width * 0.9) / max(1, len(text) * 55),
-            max_text_height / 75
+        # Fallback ohne installierte Systemschrift.
+        font_face = cv2.FONT_HERSHEY_DUPLEX
+        base_size, _ = cv2.getTextSize(text, font_face, 1.0, 1)
+        fallback_scale = min(
+            target_width / max(1, base_size[0]),
+            target_height / max(1, base_size[1])
         )
-        thickness = max(5, int(font_scale * 22))
-        text_size, baseline = cv2.getTextSize(
-            text, cv2.FONT_HERSHEY_DUPLEX, font_scale, thickness
+        thickness = max(2, int(fallback_scale * 0.16))
+        (text_width, text_height), baseline = cv2.getTextSize(
+            text, font_face, fallback_scale, thickness
         )
-        tx = (work_size - text_size[0]) // 2
-        ty = (work_size + text_size[1]) // 2
+        text_array = np.zeros(
+            (text_height + baseline + 30, text_width + 30), dtype=np.uint8
+        )
         cv2.putText(
-            text_array, text, (tx, ty), cv2.FONT_HERSHEY_DUPLEX,
-            font_scale, 255, thickness, cv2.LINE_AA
+            text_array, text, (15, 15 + text_height), font_face,
+            fallback_scale, 255, thickness, cv2.LINE_AA
         )
-        text_mask = Image.fromarray(text_array)
+        text_layer = Image.fromarray(text_array).crop(
+            Image.fromarray(text_array).getbbox()
+        )
 
-    # Eine kleine Verdickung sorgt dafür, dass die Ziffer auch bei den
-    # unterschiedlich großen Punkten durchgehend und deutlich lesbar bleibt.
-    text_mask = text_mask.filter(ImageFilter.MaxFilter(9))
+    # Auf die Zielgröße skalieren, ohne die Ziffer zu verzerren.
+    resize_factor = min(
+        target_width / max(1, text_layer.width),
+        target_height / max(1, text_layer.height)
+    )
+    resized_width = max(1, int(text_layer.width * resize_factor))
+    resized_height = max(1, int(text_layer.height * resize_factor))
+    text_layer = text_layer.resize(
+        (resized_width, resized_height), Image.Resampling.LANCZOS
+    )
 
-    # Dichtes, versetztes Raster. Die leichte Unregelmäßigkeit wirkt wie
-    # das Vorbild, ohne die Form der Ziffer zu verwischen.
+    text_mask = Image.new("L", (work_size, work_size), 0)
+    mask_x = (work_size - resized_width) // 2
+    mask_y = (work_size - resized_height) // 2
+    text_mask.paste(text_layer, (mask_x, mask_y))
+    text_mask = text_mask.filter(ImageFilter.MaxFilter(5))
+
+    # Versetztes, leicht unregelmäßiges Raster: Punkte füllen die ganze
+    # Kreisfläche statt sich um die Mitte zu sammeln.
     rng = random.Random(f"ChromAId-Ishihara-{text}-{size}")
-    spacing = 16 * scale
+    spacing = 12.8 * scale
     row = 0
-    for y in range(margin, work_size - margin + spacing, spacing):
-        row_offset = spacing // 2 if row % 2 else 0
-        for x in range(margin + row_offset, work_size - margin + spacing, spacing):
-            px = x + rng.randint(-2, 2) * scale
-            py = y + rng.randint(-2, 2) * scale
+    y = center - plate_radius + spacing / 2
 
+    while y <= center + plate_radius - spacing / 2:
+        row_offset = spacing / 2 if row % 2 else 0
+        x = center - plate_radius + spacing / 2 + row_offset
+
+        while x <= center + plate_radius - spacing / 2:
+            px = x + rng.uniform(-2.2, 2.2) * scale
+            py = y + rng.uniform(-2.2, 2.2) * scale
             radius = rng.choices(
-                [4, 5, 6, 7, 8, 9, 10],
-                weights=[2, 4, 7, 9, 8, 5, 2],
+                [2.9, 3.5, 4.1, 4.7, 5.3, 5.9, 6.5, 7.1],
+                [1, 2, 4, 5, 4, 3, 2, 1],
                 k=1
             )[0] * scale
 
-            # Nur vollständige Punkte innerhalb des runden Feldes zeichnen.
-            if math.hypot(px - center, py - center) > plate_radius - radius:
-                continue
+            # Nur Punkte, die vollständig innerhalb des Kreises liegen.
+            if math.hypot(px - center, py - center) <= plate_radius - radius:
+                is_digit = text_mask.getpixel((int(px), int(py))) >= 128
+                palette = fg_colors if is_digit else bg_colors
+                base_color = rng.choice(palette)
+                color = tuple(
+                    max(0, min(255, int(channel * rng.uniform(0.94, 1.06))))
+                    for channel in base_color
+                )
+                draw.ellipse(
+                    (int(px - radius), int(py - radius),
+                     int(px + radius), int(py + radius)),
+                    fill=color
+                )
 
-            # Klare Zuordnung über den Punktmittelpunkt: keine Mehrheits-
-            # Abstimmung, die die Kontur der Ziffer unnötig verbreitert.
-            is_digit = text_mask.getpixel((px, py)) >= 128
-            palette = fg_colors if is_digit else bg_colors
-            base = rng.choice(palette)
-            factor = rng.uniform(0.94, 1.06)
-            color = tuple(
-                max(0, min(255, int(channel * factor))) for channel in base
-            )
-            draw.ellipse(
-                (px - radius, py - radius, px + radius, py + radius),
-                fill=color
-            )
+            x += spacing
+        y += spacing * 0.8660254
         row += 1
 
-    # Kein sichtbarer Außenring: Der runde Rand entsteht allein aus den Punkten.
-    return img.resize((size, size), Image.Resampling.LANCZOS)
+    return image.resize((size, size), Image.Resampling.LANCZOS)
 
 # =============================================================================
 # 4. WISSENSCHAFTLICHE FARBSIMULATIONS- & ANALYSE-ALGORITHMEN
@@ -467,11 +504,11 @@ elif st.session_state.page == "test":
             "correct": "12"
         },
         {
-            "num": "3",
+            "num": "8",
             "bg": bg_blue, "fg": fg_yellow,
             "question": "Welche Zahl sehen Sie in diesem Blau-Gelb-Muster?",
             "options": ["6", "3", "8", "Keine Zahl erkennbar"],
-            "correct": "3"
+            "correct": "8"
         },
         {
             "num": "5",
@@ -495,7 +532,7 @@ elif st.session_state.page == "test":
         with st.container(border=True):
             col_c1, col_img, col_c2 = st.columns([1, 3, 1])
             with col_img:
-                st.image(plate_image, width=520)
+                st.image(plate_image, width=600)
         
         st.markdown(f"### {q['question']}")
         selected_option = st.radio("Bitte wählen Sie Ihre Option:", q["options"], key=f"q_opt_{step}")

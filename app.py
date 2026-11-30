@@ -1,6 +1,6 @@
 """
 =============================================================================
-CHROMAId - Professional Color Assistent & Vision Screening Platform
+COLOUR ASSISTANT - Color Vision & Accessibility Platform
 =============================================================================
 Autor: Full-Stack & UI/UX Expert Development Team
 Framework: Python & Streamlit
@@ -21,7 +21,7 @@ import io
 # 1. SEITENKONFIGURATION & GLOBAL STATE
 # =============================================================================
 st.set_page_config(
-    page_title="ChromAId - Professional Color Assistent",
+    page_title="Colour Assistant | Farbsehen & Barrierefreiheit",
     page_icon="🎨",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -60,49 +60,53 @@ st.markdown("""
         color: #e0e1dd;
     }
     
-    /* Pinselstrich-Banner für Hauptüberschriften */
+    /* Dezente, moderne Titel-Leiste */
     .brush-banner {
-        background: #f8f9fa;
-        color: #1b263b;
-        padding: 22px 35px;
-        border-radius: 20px;
+        background: linear-gradient(135deg, rgba(18, 38, 70, 0.96), rgba(27, 55, 91, 0.92));
+        color: #f8fbff;
+        padding: 19px 30px;
+        border-radius: 16px;
         text-align: center;
-        font-weight: 900;
-        font-size: 2.5rem;
-        letter-spacing: 2px;
-        margin: 15px auto 35px auto;
-        box-shadow: 0 12px 30px rgba(0,0,0,0.6);
-        border: 4px solid #ffffff;
+        font-weight: 800;
+        font-size: 2.1rem;
+        letter-spacing: 1.3px;
+        margin: 14px auto 28px auto;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+        border: 1px solid rgba(148, 183, 218, 0.28);
+        border-left: 5px solid #45c6a5;
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
         text-transform: uppercase;
     }
     
-    /* Dashboard Startkarten im Mint-Ton */
+    /* Dashboard-Karten: ruhige Navy-Flächen mit Mint-Akzent */
     .sketch-card {
-        background-color: rgba(224, 241, 237, 0.96);
-        color: #0d1b2a;
-        padding: 35px;
-        border-radius: 22px;
+        background: linear-gradient(145deg, rgba(20, 42, 75, 0.96), rgba(15, 31, 58, 0.96));
+        color: #eef5ff;
+        padding: 30px;
+        border-radius: 18px;
         text-align: center;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-        margin-bottom: 25px;
-        border: 3px solid #2a9d8f;
+        box-shadow: 0 9px 24px rgba(0,0,0,0.28);
+        margin-bottom: 22px;
+        border: 1px solid rgba(89, 164, 220, 0.34);
+        border-top: 3px solid #45c6a5;
         backdrop-filter: blur(8px);
-        transition: transform 0.3s ease;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     .sketch-card:hover {
-        transform: translateY(-5px);
+        transform: translateY(-3px);
+        box-shadow: 0 13px 28px rgba(0,0,0,0.34);
     }
     .sketch-card h3 {
-        color: #0d1b2a;
-        font-weight: 800;
-        font-size: 1.5rem;
+        color: #f7fbff;
+        font-weight: 750;
+        font-size: 1.32rem;
         margin-bottom: 12px;
     }
     .sketch-card p {
-        color: #1b263b;
-        font-size: 1.05rem;
-        margin-bottom: 20px;
+        color: #cbd9ea;
+        font-size: 1rem;
+        line-height: 1.55;
+        margin-bottom: 18px;
     }
     
     /* Weißer Container für Testbilder */
@@ -117,22 +121,27 @@ st.markdown("""
         border: 5px solid #ffffff;
     }
     
-    /* Moderne Streamlit Buttons */
+    /* Einheitliche, etwas zurückhaltendere Aktionsbuttons */
     .stButton>button {
         width: 100%;
-        border-radius: 14px;
-        height: 3.8em;
-        font-weight: bold;
-        font-size: 1.1rem;
-        background-color: #3b82f6;
-        color: white;
-        border: none;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-        transition: all 0.2s ease;
+        border-radius: 12px;
+        min-height: 3.35em;
+        font-weight: 650;
+        font-size: 1rem;
+        background: linear-gradient(135deg, #2878d0, #2467b5);
+        color: #ffffff;
+        border: 1px solid rgba(255,255,255,0.12);
+        box-shadow: 0 4px 11px rgba(0,0,0,0.24);
+        transition: all 0.18s ease;
     }
     .stButton>button:hover {
-        background-color: #2563eb;
-        transform: translateY(-2px);
+        background: linear-gradient(135deg, #258caa, #237c9a);
+        border-color: rgba(69,198,165,0.55);
+        transform: translateY(-1px);
+    }
+    .stButton>button:focus {
+        outline: 2px solid #75dfc1;
+        outline-offset: 2px;
     }
     
     /* Ergebnis- und Infoboxen */
@@ -153,8 +162,29 @@ st.markdown("""
     
     /* Sidebar Styling */
     section[data-testid="stSidebar"] {
-        background-color: #0b132b;
-        border-right: 1px solid #1c2541;
+        background: linear-gradient(180deg, #0b1730 0%, #0a1429 100%);
+        border-right: 1px solid rgba(119, 161, 206, 0.22);
+    }
+    section[data-testid="stSidebar"] h3 {
+        color: #f3f7ff;
+        letter-spacing: 0.2px;
+    }
+    section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+        color: #9fb4ce;
+    }
+
+    /* Feine Typografie- und Abstandsangleichung */
+    .stApp {
+        color: #e8eff8;
+    }
+    .stMarkdown p, .stText, label {
+        line-height: 1.55;
+    }
+    [data-testid="stMetric"] {
+        background: rgba(22, 43, 74, 0.72);
+        border: 1px solid rgba(133, 171, 210, 0.22);
+        padding: 14px 16px;
+        border-radius: 14px;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -395,7 +425,8 @@ def calculate_wcag_contrast(color1, color2):
 # =============================================================================
 with st.sidebar:
     st.image("https://img.icons8.com/color/96/chameleon.png", width=75)
-    st.markdown("### **ChromAId Control Center**")
+    st.markdown("### **Colour Assistant**")
+    st.caption("Farbsehen · Simulation · Barrierefreiheit")
     st.markdown("---")
     
     if st.button("🏠 Startseite"):
@@ -422,7 +453,7 @@ with st.sidebar:
 # SEITE 1: HOME (DASHBOARD)
 # -----------------------------------------------------------------------------
 if st.session_state.page == "home":
-    st.markdown('<div class="brush-banner">COLOR ASSISTENT // CHROMAID</div>', unsafe_allow_html=True)
+    st.markdown('<div class="brush-banner">COLOUR ASSISTANT</div>', unsafe_allow_html=True)
     
     col1, col2 = st.columns(2)
     with col1:
@@ -464,7 +495,7 @@ if st.session_state.page == "home":
     with col4:
         st.markdown("""
         <div class="sketch-card" style="background-color: rgba(27, 38, 59, 0.9); border-color: #3b82f6; color: white;">
-            <h3 style="color: white;">📖 ÜBER CHROM AID</h3>
+            <h3 style="color: white;">📖 ÜBER COLOUR ASSISTANT</h3>
             <p style="color: #cbd5e1;">Erfahren Sie mehr über die wissenschaftlichen Grundlagen hinter den Simulationsmatrizen und Ishihara-Tafeln.</p>
         </div>
         """, unsafe_allow_html=True)
@@ -678,8 +709,8 @@ elif st.session_state.page == "help":
     st.markdown('<div class="brush-banner">DOKUMENTATION & HILFE</div>', unsafe_allow_html=True)
     
     st.markdown("""
-    ### Über ChromAId
-    **ChromAId** ist eine professionelle Webanwendung zur Unterstützung von Menschen mit Farbfehlsichtigkeiten (Protanopie, Deuteranopie, Tritanopie).
+    ### Über Colour Assistant
+    **Colour Assistant** ist eine Webanwendung zur Unterstützung von Menschen mit Farbfehlsichtigkeiten (Protanopie, Deuteranopie, Tritanopie).
     
     ### Funktionsweise der Module:
     1. **Farbtest (Screening):** Nutzt programmatisch generierte Ishihara-Tafeln. Durch mathematisch optimierte Farb- und Punktmatrizen sind die Ziffern kontrastreich und sofort erkennbar.

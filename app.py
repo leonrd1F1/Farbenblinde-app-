@@ -163,125 +163,128 @@ st.markdown("""
 # 3. HIGH-PERFORMANCE ISHIHARA PLATE GENERATOR (OPTIMIERT FÜR HOHE SICHTBARKEIT)
 # =============================================================================
 def generate_ishihara_plate(target_text, bg_colors, fg_colors, size=520):
-    """Erzeugt eine Ishihara-inspirierte Tafel mit klarer Ziffer aus Farbpunkten.
+    """Erzeugt eine Ishihara-inspirierte Punktetafel mit großer, klarer Ziffer.
 
-    Wichtig: Die Ziffer wird zuerst als große, hochauflösende Maske angelegt.
-    Jeder Punkt wird anhand seiner Position in dieser Maske eingefärbt. Die
-    Punktpositionen sind leicht zufällig versetzt, die Farbzuordnung zur Ziffer
-    ist dagegen exakt und nicht zufällig.
+    Die Punkte liegen auf einem leicht versetzten Raster. Entscheidend ist
+    ausschließlich der Mittelpunkt jedes Punktes: Liegt er in der Ziffer,
+    bekommt der Punkt die Vordergrundfarbe, andernfalls die Hintergrundfarbe.
+    Dadurch bilden die Punkte eine saubere, zusammenhängende Ziffernform.
     """
-    scale = 2
+    from PIL import ImageFilter
+
+    scale = 3
     work_size = size * scale
     center = work_size // 2
-    margin = int(size * 0.045) * scale
-    plate_radius = work_size // 2 - margin
+    margin = int(size * 0.05) * scale
+    plate_radius = center - margin
+    plate_diameter = plate_radius * 2
 
-    # Fast weißer Hintergrund wie bei klassischen pseudoisochromatischen Tafeln.
+    # Heller, neutraler Untergrund wie bei klassischen Ishihara-Tafeln.
     img = Image.new("RGB", (work_size, work_size), (250, 250, 247))
     draw = ImageDraw.Draw(img)
 
-    # Robuste Schrift-Suche: Ein winziger Standardfont würde die Ziffer
-    # unsichtbar machen. Deshalb mehrere übliche Font-Pfade ausprobieren.
+    # Eine extra schmale, fette Schrift lässt die Ziffer groß und hoch wirken.
+    # Die Alternativen decken auch Systeme ab, auf denen Noto nicht installiert ist.
     font_paths = [
+        "/usr/share/fonts/truetype/noto/NotoSansDisplay-ExtraCondensedBold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "DejaVuSans-Bold.ttf",
-        "Arial Bold.ttf",
     ]
 
+    text = str(target_text)
     text_mask = Image.new("L", (work_size, work_size), 0)
     mask_draw = ImageDraw.Draw(text_mask)
-
-    # Schriftgröße so berechnen, dass sowohl einstellige als auch zweistellige
-    # Zahlen groß und vollständig innerhalb des Kreises liegen.
     font = None
+
+    # Die Ziffer erhält rund 65 % der Tafelhöhe. Zwei Ziffern werden
+    # durch die schmale Schrift auf etwa 80 % der Tafelausdehnung begrenzt.
+    max_text_height = plate_diameter * 0.65
+    max_text_width = plate_diameter * 0.84
     for font_path in font_paths:
         try:
             probe = ImageFont.truetype(font_path, 100)
-            probe_bbox = probe.getbbox(str(target_text))
-            probe_w = max(1, probe_bbox[2] - probe_bbox[0])
-            probe_h = max(1, probe_bbox[3] - probe_bbox[1])
-            max_w = plate_radius * 1.62
-            max_h = plate_radius * 1.48
-            font_size = int(100 * min(max_w / probe_w, max_h / probe_h))
+            probe_box = probe.getbbox(text)
+            probe_width = max(1, probe_box[2] - probe_box[0])
+            probe_height = max(1, probe_box[3] - probe_box[1])
+            font_size = int(100 * min(
+                max_text_width / probe_width,
+                max_text_height / probe_height
+            ))
             font = ImageFont.truetype(font_path, max(20, font_size))
             break
         except (OSError, ValueError):
             continue
 
-    if font is None:
-        # Fallback auf eine große, fette OpenCV-Schrift, falls kein TTF-Font
-        # auf dem Streamlit-System installiert ist.
+    if font is not None:
+        bbox = mask_draw.textbbox((0, 0), text, font=font)
+        text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
+        text_x = (work_size - text_width) // 2 - bbox[0]
+        text_y = (work_size - text_height) // 2 - bbox[1]
+        mask_draw.text((text_x, text_y), text, fill=255, font=font,
+                       stroke_width=4 * scale, stroke_fill=255)
+    else:
+        # Fallback: OpenCV-Schrift, ebenfalls anhand des verfügbaren Platzes skaliert.
         text_array = np.zeros((work_size, work_size), dtype=np.uint8)
-        font_scale = min((plate_radius * 1.42) / max(1, len(str(target_text)) * 62),
-                         (plate_radius * 1.30) / 90)
-        thickness = max(5, int(font_scale * 18))
-        text_size, baseline = cv2.getTextSize(str(target_text), cv2.FONT_HERSHEY_DUPLEX,
-                                               font_scale, thickness)
+        font_scale = min(
+            (max_text_width * 0.9) / max(1, len(text) * 55),
+            max_text_height / 75
+        )
+        thickness = max(5, int(font_scale * 22))
+        text_size, baseline = cv2.getTextSize(
+            text, cv2.FONT_HERSHEY_DUPLEX, font_scale, thickness
+        )
         tx = (work_size - text_size[0]) // 2
         ty = (work_size + text_size[1]) // 2
-        cv2.putText(text_array, str(target_text), (tx, ty), cv2.FONT_HERSHEY_DUPLEX,
-                    font_scale, 255, thickness, cv2.LINE_AA)
-        text_mask = Image.fromarray(text_array, mode="L")
-    else:
-        bbox = mask_draw.textbbox((0, 0), str(target_text), font=font)
-        text_w = bbox[2] - bbox[0]
-        text_h = bbox[3] - bbox[1]
-        text_x = (work_size - text_w) // 2 - bbox[0]
-        text_y = (work_size - text_h) // 2 - bbox[1]
-        mask_draw.text((text_x, text_y), str(target_text), fill=255, font=font)
+        cv2.putText(
+            text_array, text, (tx, ty), cv2.FONT_HERSHEY_DUPLEX,
+            font_scale, 255, thickness, cv2.LINE_AA
+        )
+        text_mask = Image.fromarray(text_array)
 
-    # Ein versetztes Raster hält die Tafel dicht und gleichmäßig. Die kleine
-    # Positions- und Größenvariation erzeugt trotzdem den typischen Bildlook.
-    rng = random.Random(f"ChromAId-Ishihara-{target_text}-{size}")
-    spacing = int(18 * scale)
+    # Eine kleine Verdickung sorgt dafür, dass die Ziffer auch bei den
+    # unterschiedlich großen Punkten durchgehend und deutlich lesbar bleibt.
+    text_mask = text_mask.filter(ImageFilter.MaxFilter(9))
+
+    # Dichtes, versetztes Raster. Die leichte Unregelmäßigkeit wirkt wie
+    # das Vorbild, ohne die Form der Ziffer zu verwischen.
+    rng = random.Random(f"ChromAId-Ishihara-{text}-{size}")
+    spacing = 16 * scale
     row = 0
     for y in range(margin, work_size - margin + spacing, spacing):
         row_offset = spacing // 2 if row % 2 else 0
         for x in range(margin + row_offset, work_size - margin + spacing, spacing):
-            px = x + rng.randint(-4, 4) * scale // 2
-            py = y + rng.randint(-4, 4) * scale // 2
+            px = x + rng.randint(-2, 2) * scale
+            py = y + rng.randint(-2, 2) * scale
 
-            # Die komplette Punktfläche bleibt innerhalb des runden Feldes.
             radius = rng.choices(
-                [3, 4, 5, 6, 7, 8, 9, 10, 11],
-                weights=[1, 2, 5, 8, 9, 8, 6, 3, 1],
+                [4, 5, 6, 7, 8, 9, 10],
+                weights=[2, 4, 7, 9, 8, 5, 2],
                 k=1
             )[0] * scale
+
+            # Nur vollständige Punkte innerhalb des runden Feldes zeichnen.
             if math.hypot(px - center, py - center) > plate_radius - radius:
                 continue
 
-            # Mehrere Proben über die Punktfläche glätten Ziffernränder:
-            # Die Mehrzahl entscheidet, ob der Punkt zur Zahl gehört.
-            sample_r = max(2, int(radius * 0.48))
-            offsets = [
-                (0, 0), (-sample_r, 0), (sample_r, 0),
-                (0, -sample_r), (0, sample_r),
-                (-int(sample_r * .7), -int(sample_r * .7)),
-                (int(sample_r * .7), int(sample_r * .7)),
-            ]
-            inside_votes = 0
-            for dx, dy in offsets:
-                sx = max(0, min(work_size - 1, px + dx))
-                sy = max(0, min(work_size - 1, py + dy))
-                inside_votes += text_mask.getpixel((sx, sy)) >= 120
-            is_digit = inside_votes >= 4
-
+            # Klare Zuordnung über den Punktmittelpunkt: keine Mehrheits-
+            # Abstimmung, die die Kontur der Ziffer unnötig verbreitert.
+            is_digit = text_mask.getpixel((px, py)) >= 128
             palette = fg_colors if is_digit else bg_colors
             base = rng.choice(palette)
-            # Gedämpfte Helligkeitsvariation statt völlig beliebiger Farben.
-            factor = rng.uniform(0.90, 1.10)
-            color = tuple(max(0, min(255, int(c * factor))) for c in base)
-            outline = tuple(max(0, min(255, int(c * 0.91))) for c in color)
+            factor = rng.uniform(0.94, 1.06)
+            color = tuple(
+                max(0, min(255, int(channel * factor))) for channel in base
+            )
             draw.ellipse(
                 (px - radius, py - radius, px + radius, py + radius),
-                fill=color, outline=outline, width=scale
+                fill=color
             )
         row += 1
 
-    # Kein harter Kreisrand: Der runde Umriss entsteht – wie im Vorbild –
-    # durch die äußeren Punkte selbst.
+    # Kein sichtbarer Außenring: Der runde Rand entsteht allein aus den Punkten.
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 # =============================================================================
